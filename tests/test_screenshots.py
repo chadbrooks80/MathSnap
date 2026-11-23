@@ -1,6 +1,7 @@
 import os
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -61,7 +62,8 @@ def test_capture_screenshot_writes_private_png(tmp_path):
     jid = new_job_id()
     path = capture_screenshot(FileCapturer(SCREENSHOTS / "linear.png"), tmp_path, jid)
     assert path.name == f"{jid}.png"
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX modes; %LOCALAPPDATA% is already per-user
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert validate_png(path) == (1440, 900)
     with pytest.raises(CaptureError):  # never overwrite an existing capture
         capture_screenshot(FileCapturer(SCREENSHOTS / "linear.png"), tmp_path, jid)

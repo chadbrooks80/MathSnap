@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -23,7 +25,8 @@ def test_health(client):
 def test_index_served_with_security_headers(client):
     r = client.get("/")
     assert r.status_code == 200
-    assert "⌘⌥A" in r.text and "Ready to capture a math problem" in r.text
+    label = "Ctrl+Alt+A" if sys.platform == "win32" else "⌘⌥A"
+    assert label in r.text and "Ready to capture a math problem" in r.text
     assert "then drag around the problem." in r.text and 'data-capture-mode="region"' in r.text
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
     assert r.headers["x-frame-options"] == "DENY"

@@ -1,18 +1,21 @@
 # MathSnap
 
-A small, keyboard-driven math tutor for macOS. Press **⌘⌥A** (Command + Option + A), drag a box
-around one math problem, and a step-by-step explanation appears in the MathSnap browser tab you
-already have open.
+A small, keyboard-driven math tutor for macOS and Windows. Press **⌘⌥A** (Command + Option + A) on a
+Mac or **Ctrl+Alt+A** on Windows, drag a box around one math problem, and a step-by-step explanation
+appears in the MathSnap browser tab you already have open.
+
+> **Windows users:** see [Windows](#10-windows) below. Everything else in this README applies to both;
+> where it says ⌘⌥A, read Ctrl+Alt+A.
 
 - The app **never opens, focuses, or navigates a browser tab**. You open the page yourself, once.
 - Screenshots go to the locally installed **Claude Code CLI**. Claude returns validated JSON, and
   the page renders it with MathJax.
 - Everything runs on `127.0.0.1`. There are no accounts, no database, and no cloud backend of its own.
 
-| Mode        | Start with                 | Open this URL yourself    |
-|-------------|----------------------------|---------------------------|
-| Development | `scripts/run_mac_dev.sh`   | http://localhost:3000     |
-| Production  | `scripts/run_mac.sh`       | http://127.0.0.1:54827    |
+| Mode        | Mac                        | Windows                          | Open this URL yourself    |
+|-------------|----------------------------|----------------------------------|---------------------------|
+| Development | `scripts/run_mac_dev.sh`   | `scripts\run_windows.ps1 -Dev`   | http://localhost:3000     |
+| Production  | `scripts/run_mac.sh`       | `scripts\run_windows.ps1`        | http://127.0.0.1:54827    |
 
 ---
 
@@ -195,11 +198,74 @@ app/hotkeys.py          shortcut parsing, exact-modifier matching, debounce, pyn
 app/screenshots.py      capture abstraction, safe paths, PNG validation, retention
 app/claudeClient.py     constrained CLI subprocess, timeout, envelope parsing
 app/responseValidator.py JSON-schema validation of lessons
-app/notifications.py    macOS notification banners (never open a browser)
+app/notifications.py    macOS banners / Windows toasts (never open a browser)
 platforms/macos.py      screencapture, key-code table, notifications
-platforms/windows.py    placeholder; Windows is deferred until the Mac version passes
+platforms/windows.py    region/fullscreen capture via the helper below, VK table, keyboard state, toasts
+platforms/win_region_select.py  Windows drag-to-select overlay (child process; the screencapture -i -s twin)
 templates/, static/     the single persistent page (vanilla JS + MathJax 4.1.0)
 ```
 
-Windows support, packaging (`.app`), hints, similar-problem generation, and lesson history are
+Packaging (`.app` / `.exe`), hints, similar-problem generation, and lesson history are
 intentionally **not** built yet.
+
+## 10. Windows
+
+Only the platform layer differs: FastAPI, SSE, the page, MathJax, the prompt, the schema and the Claude
+client are shared. `config.json` has `"platform": "auto"`, which picks `macos` or `windows` from the OS.
+
+### Setup and start
+
+Needs Windows 10/11, the Claude Code CLI signed in (`claude auth status`), and any Python 3 (only used
+to install `uv`, which installs Python 3.12 into `.venv`).
+
+```powershell
+cd C:\path\to\MathSnap
+powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1   # once
+powershell -ExecutionPolicy Bypass -File scripts\run_windows.ps1 -Dev   # dev:  http://localhost:3000
+powershell -ExecutionPolicy Bypass -File scripts\run_windows.ps1        # prod: http://127.0.0.1:54827
+```
+
+`scripts\run_windows.cmd [--dev]` does the same and can be double-clicked. Quit with **Ctrl+C** in that
+window. No special permissions are needed: Windows lets a normal program read the keyboard and the screen.
+
+### Shortcut: Ctrl+Alt+A
+
+Set in `config.json` → `"hotkeyWindows": "<ctrl>+<alt>+a"`. Modifiers: `<ctrl>`, `<alt>`, `<shift>`, `<win>`.
+
+- **Use the left Alt key.** On many international keyboards, Right Alt is *AltGr*, and Windows sends
+  AltGr as Ctrl + Alt. Without special handling, typing an AltGr character such as Polish "ą" (AltGr+A)
+  would trigger MathSnap. MathSnap therefore treats Right Alt as AltGr and never matches it.
+- The main key is matched by its virtual-key code, so it works whatever character Ctrl+Alt+A would type.
+- Modifier state is re-read from the real keyboard when the key is pressed, so a Ctrl/Alt that looks
+  "stuck" after Ctrl+Alt+Del or Win+L can't cause a false trigger.
+- Like on the Mac, the keystroke is not swallowed: if another program also uses Ctrl+Alt+A, both react.
+  If that's a problem, choose another combination, e.g. `"<ctrl>+<alt>+m"`.
+
+### Region capture on Windows
+
+Ctrl+Alt+A freezes the **primary** display, dims it, and shows a crosshair with the hint *"Drag a box
+around one math problem · Esc to cancel"*. Only the box you drag is saved. **Esc**, a right-click, a
+click without dragging, or 60 s without a selection cancel quietly back to *Ready*, with no Claude
+call. The overlay runs as a separate process (`platforms/win_region_select.py`), works in physical
+pixels on scaled (125 %/150 %) displays, and closes itself if MathSnap exits. `"captureMode":
+"fullscreen"` grabs the whole primary display instead. Other monitors are not captured.
+
+### Claude CLI on Windows
+
+MathSnap finds `claude` on PATH (`claude.exe` from the native installer, or npm's `claude.cmd`) and
+also checks `%USERPROFILE%\.local\bin\claude.exe` and `%APPDATA%\npm\claude.cmd`. An npm `.cmd` shim is
+never run through `cmd.exe` (it would mangle the multi-line prompt). MathSnap runs the shim's target
+(`node …\cli.js`) directly instead. You can also put a full path in `"claudeExecutable"`. On timeout
+the CLI's whole process tree is ended with `taskkill /T`.
+
+### Data on Windows
+
+`%LOCALAPPDATA%\MathSnap\` (`captures\`, `last_lesson.json`, `logs\mathsnap.log`). That folder is
+private to your Windows account by default. The same 30-minute screenshot retention applies.
+
+### Tests on Windows
+
+```powershell
+.venv\Scripts\python.exe -m pytest              # includes tests/test_windows.py
+.venv\Scripts\python.exe -m pytest -m real      # adds a real full-screen grab through the helper + real Claude
+```

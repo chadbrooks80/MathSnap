@@ -15,7 +15,7 @@ DEFAULTS: dict[str, Any] = {
     "host": "127.0.0.1",
     "developmentPort": 3000,
     "productionPort": 54827,
-    "platform": "macos",
+    "platform": "auto",  # auto = the OS MathSnap is running on
     "hotkeyMac": "<cmd>+<alt>+a",
     "hotkeyWindows": "<ctrl>+<alt>+a",
     "captureDisplay": "main",
@@ -37,6 +37,10 @@ ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 class ConfigError(ValueError):
     pass
+
+
+def current_platform() -> str:
+    return "windows" if sys.platform == "win32" else "macos"
 
 
 def default_data_dir() -> Path:
@@ -135,8 +139,10 @@ def parse_config(raw: dict[str, Any], mode: str = "development", port_override: 
     _check_port("productionPort", merged["productionPort"])
     if port_override is not None:
         _check_port("port", port_override)
-    if merged["platform"] not in ("macos", "windows"):
-        raise ConfigError("platform must be 'macos' or 'windows'")
+    if merged["platform"] not in ("auto", "macos", "windows"):
+        raise ConfigError("platform must be 'auto', 'macos' or 'windows'")
+    if merged["platform"] == "auto":
+        merged["platform"] = current_platform()
     if merged["captureDisplay"] != "main":
         raise ConfigError("captureDisplay only supports 'main' in this version")
     if merged["captureMode"] not in ("region", "fullscreen"):

@@ -55,13 +55,18 @@ def test_mathjax_pinned_and_safe():
 
 
 PY_SOURCES = [p for p in (PROJECT_ROOT / "app").glob("*.py")] + [PROJECT_ROOT / "main.py",
-                                                                  PROJECT_ROOT / "platforms" / "macos.py"]
+                                                                  PROJECT_ROOT / "platforms" / "macos.py",
+                                                                  PROJECT_ROOT / "platforms" / "windows.py",
+                                                                  PROJECT_ROOT / "platforms" / "win_region_select.py"]
 
 
 @pytest.mark.parametrize("path", PY_SOURCES, ids=lambda p: p.name)
 def test_python_never_launches_a_browser(path):
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     assert "webbrowser" not in src
+    # Windows ways of opening a URL: os.startfile, `start`, explorer, rundll32 url.dll, Start-Process
+    assert "startfile" not in src and "explorer" not in src.lower() and "url.dll" not in src.lower()
+    assert not re.search(r"""["']/c["']\s*,\s*["']start["']|Start-Process""", src, re.IGNORECASE)
     assert not re.search(r"""["']/usr/bin/open["']|\[\s*["']open["']""", src)
     assert not re.search(r"\bactivate\b", src)  # no AppleScript `activate`
     assert "tell application" not in src

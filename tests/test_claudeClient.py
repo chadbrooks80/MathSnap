@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -101,8 +102,13 @@ def test_analyze_success(monkeypatch, tmp_path):
     res = c.analyze(tmp_path / "a.png", tmp_path)
     assert res.lesson["finalAnswerLatex"] == "x=5" and res.numTurns == 3
     args, kw = calls[0]
-    assert kw["shell"] is False and kw["cwd"] == str(tmp_path) and kw["start_new_session"] is True
+    assert kw["shell"] is False and kw["cwd"] == str(tmp_path)
+    if sys.platform == "win32":  # own process group, no console window
+        assert kw["creationflags"] == claudeClient.CREATE_NEW_PROCESS_GROUP | claudeClient.CREATE_NO_WINDOW
+    else:
+        assert kw["start_new_session"] is True
     assert kw["stdin"] == subprocess.DEVNULL
+    assert kw["encoding"] == "utf-8"  # Windows would otherwise decode Claude's JSON as cp1252
 
 
 def test_analyze_nonzero_exit(monkeypatch, tmp_path):
@@ -118,7 +124,10 @@ def test_analyze_nonzero_exit(monkeypatch, tmp_path):
 
 def test_analyze_timeout_kills_process_group(monkeypatch, tmp_path):
     killed = []
-    monkeypatch.setattr(claudeClient.os, "killpg", lambda pid, sig: killed.append((pid, sig)))
+    if sys.platform == "win32":
+        monkeypatch.setattr(claudeClient.subprocess, "run", lambda cmd, **kw: killed.append(cmd))
+    else:
+        monkeypatch.setattr(claudeClient.os, "killpg", lambda pid, sig: killed.append((pid, sig)))
     c = client_with(FakeProc(hang=True), monkeypatch)
     with pytest.raises(ClaudeError) as e:
         c.analyze(tmp_path / "a.png", tmp_path)

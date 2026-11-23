@@ -126,9 +126,10 @@ class JobManager:
     def shutdown(self) -> None:
         with self._lock:
             self._shutting_down = True
-        cancel = getattr(self.analyzer, "cancel", None)
-        if cancel:
-            cancel()
+        for part in (self.capturer, self.analyzer):  # close a selection overlay / stop a running CLI
+            cancel = getattr(part, "cancel", None)
+            if cancel:
+                cancel()
         self.wait_idle(5)
 
     # ---- worker -----------------------------------------------------

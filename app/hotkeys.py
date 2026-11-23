@@ -3,6 +3,15 @@
 pynput's GlobalHotKeys matches on the *typed character*, which breaks on macOS
 because Option changes "a" into "å". HotkeyMatcher instead tracks modifier
 state itself and identifies the main key by its physical key code.
+
+Windows specifics (see platforms/windows.py):
+- AltGr is sent by Windows as a fake Left-Ctrl + Right-Alt, so on AltGr layouts
+  typing e.g. "ą" (AltGr+A) would look exactly like Ctrl+Alt+A. Right-Alt is
+  therefore reported as the separate modifier "altgr", which never matches and
+  blocks the shortcut while held.
+- The hook misses key releases while the secure desktop (Ctrl+Alt+Del, Win+L) is
+  up, so tracked modifiers can get stuck. A `modifier_state` callback reads the
+  real keyboard state at the moment the main key is pressed.
 """
 from __future__ import annotations
 
@@ -22,6 +31,8 @@ MODIFIER_ALIASES = {
 }
 SYMBOLS = {"cmd": "⌘", "alt": "⌥", "ctrl": "⌃", "shift": "⇧"}
 WIN_NAMES = {"cmd": "Win", "alt": "Alt", "ctrl": "Ctrl", "shift": "Shift"}
+# Every modifier the matcher tracks. "altgr" can never be part of a hotkey; holding it blocks a match.
+MODIFIER_NAMES = frozenset(SYMBOLS) | {"altgr"}
 
 
 class HotkeyError(ValueError):
@@ -90,29 +101,43 @@ class HotkeyMatcher:
     exactly the required modifiers are held (auto-repeat does not re-fire).
     """
 
-    def __init__(self, hotkey: Hotkey, on_fire: Callable[[], None], debouncer: Debouncer | None = None):
+    def __init__(self, hotkey: Hotkey, on_fire: Callable[[], None], debouncer: Debouncer | None = None,
+                 modifier_state: Callable[[], set[str]] | None = None):
         self.hotkey = hotkey
         self.on_fire = on_fire
         self.debouncer = debouncer or Debouncer()
+        # Optional: returns the modifiers physically held right now (Windows). Overrides tracked state.
+        self.modifier_state = modifier_state
         self._mods: set[str] = set()
         self._main_down = False
 
+    def _held(self) -> set[str]:
+        if self.modifier_state is not None:
+            try:
+                actual = set(self.modifier_state())
+            except Exception:
+                log.exception("Reading the keyboard state failed")
+                return set(self._mods)
+            self._mods = actual  # resync, so stuck modifiers clear themselves
+            return actual
+        return set(self._mods)
+
     def press(self, name: str | None) -> None:
-        if name in SYMBOLS:
+        if name in MODIFIER_NAMES:
             self._mods.add(name)
             return
         if name == self.hotkey.key:
             if self._main_down:  # key auto-repeat
                 return
             self._main_down = True
-            if self._mods == set(self.hotkey.modifiers) and self.debouncer.allow():
+            if self._held() == set(self.hotkey.modifiers) and self.debouncer.allow():
                 try:
                     self.on_fire()
                 except Exception:
                     log.exception("Hotkey handler failed")
 
     def release(self, name: str | None) -> None:
-        if name in SYMBOLS:
+        if name in MODIFIER_NAMES:
             self._mods.discard(name)
         elif name == self.hotkey.key:
             self._main_down = False
@@ -122,8 +147,11 @@ class HotkeyMatcher:
         self._main_down = False
 
 
-def make_key_namer(vk_table: dict[int, str]):
-    """Return a function mapping pynput key objects to matcher names."""
+def make_key_namer(vk_table: dict[int, str], distinguish_altgr: bool = False):
+    """Return a function mapping pynput key objects to matcher names.
+
+    distinguish_altgr (Windows): Right-Alt is reported as "altgr", not "alt".
+    """
     from pynput import keyboard
 
     modifier_keys = {
@@ -135,6 +163,10 @@ def make_key_namer(vk_table: dict[int, str]):
     alt_gr = getattr(keyboard.Key, "alt_gr", None)
     if alt_gr is not None:
         modifier_keys[alt_gr] = "alt"
+    if distinguish_altgr:
+        modifier_keys[keyboard.Key.alt_r] = "altgr"
+        if alt_gr is not None:
+            modifier_keys[alt_gr] = "altgr"
 
     def name(key) -> str | None:
         if key in modifier_keys:
@@ -156,9 +188,11 @@ class HotkeyListener:
     _instances = 0
     _guard = threading.Lock()
 
-    def __init__(self, hotkey: Hotkey, on_fire: Callable[[], None], vk_table: dict[int, str]):
-        self.matcher = HotkeyMatcher(hotkey, on_fire)
+    def __init__(self, hotkey: Hotkey, on_fire: Callable[[], None], vk_table: dict[int, str], *,
+                 distinguish_altgr: bool = False, modifier_state: Callable[[], set[str]] | None = None):
+        self.matcher = HotkeyMatcher(hotkey, on_fire, modifier_state=modifier_state)
         self.vk_table = vk_table
+        self.distinguish_altgr = distinguish_altgr
         self._listener = None
 
     def start(self) -> None:
@@ -168,7 +202,7 @@ class HotkeyListener:
             if HotkeyListener._instances:
                 raise RuntimeError("A global hotkey listener is already running in this process")
             HotkeyListener._instances += 1
-        namer = make_key_namer(self.vk_table)
+        namer = make_key_namer(self.vk_table, self.distinguish_altgr)
         self._listener = keyboard.Listener(
             on_press=lambda k: self.matcher.press(namer(k)),
             on_release=lambda k: self.matcher.release(namer(k)),

@@ -3,7 +3,7 @@
   "host": "127.0.0.1",
   "developmentPort": 3000,
   "productionPort": 54827,
-  "platform": "macos",
+  "platform": "auto",
   "hotkeyMac": "<cmd>+<alt>+a",
   "hotkeyWindows": "<ctrl>+<alt>+a",
   "captureDisplay": "main",

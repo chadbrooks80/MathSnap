@@ -4,7 +4,7 @@
     python main.py            # production default http://127.0.0.1:54827
 
 MathSnap never opens or focuses a browser. Open the printed URL yourself and
-leave that tab open; it updates live after each ⌘⌥A capture.
+leave that tab open; it updates live after each ⌘⌥A (Windows: Ctrl+Alt+A) capture.
 """
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ import sys
 
 import uvicorn
 
-from app.claudeClient import ClaudeClient, resolve_executable
-from app.config import ConfigError, Settings, ensure_private_dir, load_config
+from app.claudeClient import ClaudeClient, resolve_command
+from app.config import ConfigError, Settings, current_platform, ensure_private_dir, load_config
 from app.events import EventBroker
 from app.hotkeys import HotkeyError, HotkeyListener, parse_hotkey
 from app.jobManager import JobManager
@@ -37,13 +37,19 @@ class PortInUseError(RuntimeError):
 
 def setup_logging(settings: Settings, verbose: bool) -> None:
     ensure_private_dir(settings.logsDir)
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 console must not choke on "…" or "→"
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%H:%M:%S")
     root = logging.getLogger()
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
     console = logging.StreamHandler()
     console.setFormatter(fmt)
     root.addHandler(console)
-    fileh = logging.handlers.RotatingFileHandler(settings.logsDir / "mathsnap.log", maxBytes=1_000_000, backupCount=3)
+    fileh = logging.handlers.RotatingFileHandler(settings.logsDir / "mathsnap.log", maxBytes=1_000_000, backupCount=3,
+                                                 encoding="utf-8")
     fileh.setFormatter(fmt)
     root.addHandler(fileh)
 
@@ -64,12 +70,16 @@ def bind_socket(host: str, port: int) -> socket.socket:
             socket.has_ipv6 and _something_listening("::1", port, socket.AF_INET6)):
         raise PortInUseError(port)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if sys.platform == "win32":
+        # Windows' SO_REUSEADDR would let two servers share the port; demand exclusive use instead.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    else:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind((host, port))
     except OSError as exc:
         sock.close()
-        if exc.errno in (errno.EADDRINUSE, errno.EACCES):
+        if exc.errno in (errno.EADDRINUSE, errno.EACCES) or getattr(exc, "winerror", None) in (10048, 10013):
             raise PortInUseError(port) from exc
         raise
     sock.listen(64)
@@ -79,14 +89,18 @@ def bind_socket(host: str, port: int) -> socket.socket:
 
 def claude_preflight(settings: Settings) -> dict:
     info = {"found": False, "version": None, "loggedIn": None}
-    exe = resolve_executable(settings.claudeExecutable)
+    exe = resolve_command(settings.claudeExecutable)
     if not exe:
         log.error("Claude Code CLI not found. Install it, then run `claude` once to sign in.")
         return info
     info["found"] = True
+    info["command"] = exe[-1]
+    run = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+    if sys.platform == "win32":
+        run["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     try:
-        info["version"] = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=15).stdout.strip()
-        auth = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=15)
+        info["version"] = subprocess.run([*exe, "--version"], **run).stdout.strip()
+        auth = subprocess.run([*exe, "auth", "status"], **run)
         info["loggedIn"] = bool(json.loads(auth.stdout or "{}").get("loggedIn"))
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         log.warning("Could not check Claude CLI status: %s", exc)
@@ -102,16 +116,27 @@ def build(settings: Settings, capturer=None, analyzer=None):
     ensure_private_dir(settings.capturesDir)
     broker = EventBroker(stale_seconds=settings.clientStaleSeconds)
     if capturer is None:
-        if settings.platform != "macos" or sys.platform != "darwin":
-            raise SystemExit("This build only supports macOS. Windows support is deferred.")
-        from platforms.macos import MacScreenCapture
-        capturer = MacScreenCapture(mode=settings.captureMode)
+        if settings.platform == "macos":
+            from platforms.macos import MacScreenCapture
+            capturer = MacScreenCapture(mode=settings.captureMode)
+        else:
+            from platforms.windows import WindowsScreenCapture
+            capturer = WindowsScreenCapture(mode=settings.captureMode)
     analyzer = analyzer or ClaudeClient(settings.claudeExecutable, timeout=settings.claudeTimeoutSeconds,
                                         max_turns=settings.claudeMaxTurns, model=settings.claudeModel)
     manager = JobManager(broker=broker, capturer=capturer, analyzer=analyzer, captures_dir=settings.capturesDir,
                          notifier=make_notifier(settings.enableNotifications), url=settings.url,
                          snapshot_path=settings.dataDir / "last_lesson.json")
     return broker, manager
+
+
+def make_hotkey_listener(settings: Settings, hotkey, on_fire) -> HotkeyListener:
+    if settings.platform == "windows":
+        from platforms.windows import WIN_VK_TO_CHAR, modifier_state
+        # AltGr = fake Ctrl + Right-Alt; it must never count as Ctrl+Alt (see app/hotkeys.py).
+        return HotkeyListener(hotkey, on_fire, WIN_VK_TO_CHAR, distinguish_altgr=True, modifier_state=modifier_state)
+    from platforms.macos import MAC_VK_TO_CHAR
+    return HotkeyListener(hotkey, on_fire, MAC_VK_TO_CHAR)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -128,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
         settings = load_config(Path(args.config) if args.config else None,
                                mode="development" if args.dev else "production", port_override=args.port)
         hotkey = parse_hotkey(settings.hotkey)
+        if settings.platform != current_platform():
+            raise ConfigError(f"config.json says platform {settings.platform!r}, but this computer runs "
+                              f"{current_platform()}. Set \"platform\" to \"auto\".")
     except (ConfigError, HotkeyError) as exc:
         print(f"MathSnap configuration error: {exc}", file=sys.stderr)
         return 2
@@ -136,10 +164,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         sock = bind_socket(settings.host, settings.port)
     except PortInUseError:
-        log.error("Port %d is already in use, so MathSnap cannot start at %s.\n"
-                  "  • Stop the other program:   lsof -nP -iTCP:%d -sTCP:LISTEN   then  kill <PID>\n"
-                  "  • or choose another port:   python main.py %s--port <PORT>  (and open that URL instead)",
-                  settings.port, settings.url, settings.port, "--dev " if settings.dev else "")
+        if settings.platform == "windows":
+            how = (f"  • Stop the other program:   netstat -ano | findstr :{settings.port}   then  taskkill /PID <PID>\n"
+                   f"  • or choose another port:   scripts\\run_windows.ps1 {'-Dev ' if settings.dev else ''}--port <PORT>"
+                   "  (and open that URL instead)")
+        else:
+            how = (f"  • Stop the other program:   lsof -nP -iTCP:{settings.port} -sTCP:LISTEN   then  kill <PID>\n"
+                   f"  • or choose another port:   python main.py {'--dev ' if settings.dev else ''}--port <PORT>"
+                   "  (and open that URL instead)")
+        log.error("Port %d is already in use, so MathSnap cannot start at %s.\n%s", settings.port, settings.url, how)
         return 3
 
     cleanup_expired(settings.capturesDir, settings.retainScreenshotMinutes)
@@ -149,8 +182,7 @@ def main(argv: list[str] | None = None) -> int:
 
     listener = None
     if not args.no_hotkey:
-        from platforms.macos import MAC_VK_TO_CHAR
-        listener = HotkeyListener(hotkey, manager.trigger, MAC_VK_TO_CHAR)
+        listener = make_hotkey_listener(settings, hotkey, manager.trigger)
         try:
             listener.start()
         except Exception as exc:  # keep the UI usable even if keyboard monitoring fails
@@ -163,10 +195,14 @@ def main(argv: list[str] | None = None) -> int:
     log.info("MathSnap (%s) is ready.", settings.mode)
     log.info("  1. Open %s in your browser yourself and leave the tab open (MathSnap never opens it).", settings.url)
     log.info("  2. Show a math problem on your main screen and press %s.", label)
+    if settings.platform == "windows":
+        log.info("     (Use the LEFT Alt key. Right Alt is AltGr on many keyboards and is ignored on purpose.)")
     log.info("  Screenshots are kept for %d min in %s", settings.retainScreenshotMinutes, settings.capturesDir)
     log.info("  Press Ctrl+C here to quit.")
     try:
         server.run(sockets=[sock])
+    except KeyboardInterrupt:
+        pass  # uvicorn re-raises Ctrl+C after its own graceful shutdown; quit quietly
     finally:
         log.info("Shutting down…")
         if listener:

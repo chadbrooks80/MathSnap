@@ -155,4 +155,74 @@ Added with region capture (`captureMode: "region"`, the default since this chang
 **The macOS dev-mode acceptance criteria are NOT yet fully met.** All automated, mocked, and
 real-CLI checks pass, but criteria 3–5 of §16 (pressing the shortcut from an unrelated app, a real
 screenshot, and the lesson appearing in an already-open real browser tab) need the manual
-checklist in §3.5 run on this Mac. Windows remains deferred.
+checklist in §3.5 run on this Mac.
+
+---
+
+# Phase 8: Windows dev-mode test report
+
+## W1. Environment
+
+| Item | Value |
+|---|---|
+| Date | 2026-11-23 (final runs 17:39 CST) |
+| OS | Windows 11 Home 10.0.26200, one 1920×1080 display at 100 % (96 DPI) |
+| Python | 3.12 in `.venv`, installed by `scripts/setup_windows.ps1` via uv |
+| Claude Code CLI | 2.1.331, native `claude.exe` in `%USERPROFILE%\.local\bin`, signed in |
+| Browser tests | Playwright Chromium 159 |
+
+## W2. What changed (platform layer only)
+
+- `config.json` `"platform": "auto"` picks macOS/Windows from the OS. An explicit value is still accepted,
+  and a mismatch with the running OS is a clear config error.
+- `platforms/windows.py` + `platforms/win_region_select.py`: drag-to-select overlay in a child process
+  (frozen + dimmed primary display, crosshair, Esc / right-click / click-without-drag / 60 s / parent exit =
+  cancel), `fullscreen` mode, VK table, real keyboard-state reader, toast notifications.
+- `app/hotkeys.py`: Right Alt is reported as `altgr` on Windows and blocks a match (AltGr = fake
+  Ctrl + Alt). An optional `modifier_state` re-reads the real modifiers on the main-key press
+  (protects against "stuck" modifiers after Ctrl+Alt+Del / Win+L). The macOS path is unchanged.
+- `app/claudeClient.py`: finds `claude.exe` / `claude.cmd`. npm `.cmd` shims are resolved to
+  `node cli.js` so cmd.exe never re-parses the prompt. Output is decoded as UTF-8, and a timeout kills
+  the process tree (`taskkill /T`).
+- `main.py`: `SO_EXCLUSIVEADDRUSE` on Windows (its `SO_REUSEADDR` allows port sharing), Windows
+  port-conflict instructions, quiet exit on Ctrl+C. The job manager closes an open overlay on shutdown.
+
+## W3. Results
+
+| Check | Kind | Result |
+|---|---|---|
+| `pytest` (incl. new `tests/test_windows.py`) | MOCK | **176 passed** |
+| `pytest -m e2e` (headless Chromium + real MathJax) | MOCK Claude | **12 passed** |
+| `pytest -m real tests/test_windows.py`: real GDI capture through the helper | REAL-AUTO | **passed** |
+| Real end-to-end driver (below) | REAL-AUTO, injected input | **11/11 passed** |
+| Ctrl+C in a real console: "Shutting down…", exit, port freed | REAL-AUTO | **passed** |
+| `setup_windows.ps1` on this PC (uv, Python 3.12, deps, tkinter, Claude check) | REAL | **passed** |
+
+The end-to-end driver ran the real app (`main.py --dev`), its real pynput keyboard hook, the real
+overlay, real Claude and a real Chromium tab. Keys and mouse were injected with `SendInput`, which passes
+through the same low-level hook as a physical keyboard. A borderless window showing
+`substitution.png` stood in for the worksheet.
+
+| Step | Result |
+|---|---|
+| Ctrl + Right-Alt + A (AltGr+A) | ignored, stays Ready |
+| Ctrl+Alt+A | overlay up and **foreground** (helper logs `overlay focus: ok`), tab shows "Drag around the problem" |
+| Ctrl+Alt+A again while the crosshair is up | ignored (busy), same job |
+| Esc | back to Ready, no error card, last outcome unchanged, no PNG kept, no Claude call |
+| Click without dragging | back to Ready, nothing captured |
+| Drag (60,195)→(700,430) | exactly one 640×235 PNG containing only the problem |
+| Lesson in the already-open tab | same document (JS marker survived), 1 page, MathJax rendered, answer **44**, 6.3 s after the drag |
+
+Also observed: during an earlier run, the user dragged a selection by hand by mistake. That real mouse
+drag produced a correct 673×185 crop of the equation and a lesson.
+
+## W4. Not covered / known limitations
+
+- Only the **primary** display is captured (same as `captureDisplay: "main"`). Not tested on a scaled
+  (125 %/150 %) display, although the helper is per-monitor DPI aware and works in physical pixels.
+- The keystroke is not swallowed: another app bound to Ctrl+Alt+A also reacts (same as on the Mac).
+- An npm-installed CLI (`claude.cmd`) was tested with fake shims only. This PC has the native `claude.exe`.
+- Toast notifications ("Open MathSnap first", "MathSnap is busy") use PowerShell's app identity. The
+  call succeeds, but whether a banner appears depends on Windows notification settings (not checked by eye).
+- Manual checks still to do by a person: Ctrl+Alt+A from Chrome/Edge/a PDF viewer, holding Ctrl+Alt
+  while the overlay appears, a non-US (AltGr) keyboard layout, and Windows Focus Assist.

@@ -4,6 +4,7 @@ Run:  pytest -m e2e
 The browser here is launched by the *test harness*, never by MathSnap itself.
 """
 import os
+import sys
 
 import pytest
 
@@ -224,7 +225,8 @@ def test_cancelled_selection_returns_to_ready_and_keeps_lesson(browser, live_ser
 
     srv = live_server()
     ctx, page, _ = open_page(browser, srv)
-    assert "Press ⌘⌥A, then drag around the problem." in page.inner_text("#idle-hint")
+    label = "Ctrl+Alt+A" if sys.platform == "win32" else "⌘⌥A"
+    assert f"Press {label}, then drag around the problem." in page.inner_text("#idle-hint")
     srv.manager.trigger()
     page.wait_for_selector("#final-answer mjx-container", timeout=20000)
 

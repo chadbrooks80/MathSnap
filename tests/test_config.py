@@ -1,4 +1,5 @@
 import json
+import sys
 
 import pytest
 
@@ -28,7 +29,19 @@ def test_capture_mode():
 
 def test_repo_config_file_loads():
     s = load_config(mode="development")
-    assert s.port == 3000 and s.hotkey == "<cmd>+<alt>+a"
+    assert s.port == 3000
+    if sys.platform == "win32":
+        assert s.platform == "windows" and s.hotkey == "<ctrl>+<alt>+a"
+    else:
+        assert s.platform == "macos" and s.hotkey == "<cmd>+<alt>+a"
+
+
+def test_platform_auto_and_explicit():
+    assert parse_config({"platform": "macos"}).hotkey == "<cmd>+<alt>+a"
+    assert parse_config({"platform": "windows"}).hotkey == "<ctrl>+<alt>+a"
+    expected = "windows" if sys.platform == "win32" else "macos"
+    assert parse_config({}).platform == parse_config({"platform": "auto"}).platform == expected
+    assert parse_config({"platform": "windows", "hotkeyWindows": "<ctrl>+<shift>+m"}).hotkey == "<ctrl>+<shift>+m"
 
 
 @pytest.mark.parametrize("raw", [
