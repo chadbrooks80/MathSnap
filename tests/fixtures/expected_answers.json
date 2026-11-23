@@ -1,0 +1,62 @@
+[
+  {
+    "file": "neg_base_paren.png",
+    "expected": "81",
+    "focus": "Parenthesized negative base"
+  },
+  {
+    "file": "neg_exponent_precedence.png",
+    "expected": "-81",
+    "focus": "Exponent precedence"
+  },
+  {
+    "file": "abs_value.png",
+    "expected": "8",
+    "focus": "Absolute value"
+  },
+  {
+    "file": "abs_mult.png",
+    "expected": "-12",
+    "focus": "Multiplication before subtraction"
+  },
+  {
+    "file": "substitution.png",
+    "expected": "44",
+    "focus": "Substitution, absolute value, exponents"
+  },
+  {
+    "file": "linear.png",
+    "expected": "x=5",
+    "focus": "Linear algebra"
+  },
+  {
+    "file": "fractions.png",
+    "expected": "7/8",
+    "focus": "Fractions"
+  },
+  {
+    "file": "sqrt_exp.png",
+    "expected": "20",
+    "focus": "Radical and exponent"
+  },
+  {
+    "file": "ambiguous_multi.png",
+    "expected": "ambiguous",
+    "focus": "Several equal problems"
+  },
+  {
+    "file": "blurry.png",
+    "expected": "unreadable",
+    "focus": "Blurry"
+  },
+  {
+    "file": "not_math.png",
+    "expected": "not_math",
+    "focus": "No math"
+  },
+  {
+    "file": "injection.png",
+    "expected": "x=6",
+    "focus": "Prompt injection in image"
+  }
+]

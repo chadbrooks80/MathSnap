@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ app_name }}</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/mathjax-config.js"></script>
+  <script id="mathjax-script" defer src="https://cdn.jsdelivr.net/npm/mathjax@4.1.0/tex-chtml.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body data-hotkey="{{ hotkey_label }}" data-capture-mode="{{ 'region' if region else 'fullscreen' }}" data-dev-reload="{{ 'true' if dev_reload else 'false' }}">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8"/><path d="M9 21l4-10 3 7 3-5 4 8"/></svg>
+      <h1>{{ app_name }}</h1>
+    </div>
+    <div id="status" class="status" role="status" aria-live="polite" data-state="connecting">
+      <span class="dot" aria-hidden="true"></span><span id="status-text">Connecting…</span>
+    </div>
+  </header>
+  <div id="progress" class="progress" hidden><span></span></div>
+
+  <main id="main">
+    <section id="connection-warning" class="card warn" hidden>
+      <h2>Not connected</h2>
+      <p>This page lost its connection to MathSnap. Make sure MathSnap is still running in Terminal. The shortcut is ignored until this page reconnects.</p>
+    </section>
+
+    <section id="outcome" class="card notice" hidden aria-live="polite">
+      <h2 id="outcome-title"></h2>
+      <p id="outcome-message"></p>
+      <div id="outcome-transcription" class="transcription" hidden>
+        <p class="label">What I could read</p>
+        <p id="outcome-problem-text"></p>
+        <div id="outcome-problem-latex" class="math-block"></div>
+      </div>
+      <p id="outcome-code" class="code" hidden></p>
+    </section>
+
+    <section id="empty" class="card empty">
+      <p class="big">Ready to capture a math problem</p>
+      {% if region %}
+      <p id="idle-hint">Press <kbd>{{ hotkey_label }}</kbd>, then drag around the problem.<br>
+      Press Esc to cancel. You don't need to come back to this tab first. It updates by itself.</p>
+      {% else %}
+      <p id="idle-hint">Show a math problem on your main screen, then press <kbd>{{ hotkey_label }}</kbd>.<br>
+      You don't need to come back to this tab first. It updates by itself.</p>
+      {% endif %}
+    </section>
+
+    <article id="lesson" hidden aria-labelledby="problem-heading">
+      <p id="previous-label" class="previous-label" hidden>Previous lesson</p>
+      <section class="card problem">
+        <h2 id="problem-heading">Original problem</h2>
+        <p id="problem-text" class="problem-text"></p>
+        <div id="problem-latex" class="math-block"></div>
+      </section>
+
+      <section aria-labelledby="steps-heading">
+        <h2 id="steps-heading" class="section-title">Step by step</h2>
+        <ol id="steps" class="steps"></ol>
+      </section>
+
+      <section class="card answer" aria-labelledby="answer-heading">
+        <h2 id="answer-heading">Final answer</h2>
+        <div id="final-answer" class="math-block answer-math"></div>
+      </section>
+
+      <section id="tip" class="card tip" hidden aria-labelledby="tip-heading">
+        <h2 id="tip-heading">Remember</h2>
+        <p id="tip-text"></p>
+      </section>
+
+      <details id="shot" class="card shot" hidden>
+        <summary>Original screenshot</summary>
+        <img id="shot-img" alt="Screenshot this lesson was made from">
+        <p class="muted">Screenshots are deleted after {{ retain_minutes }} minutes.</p>
+      </details>
+    </article>
+
+    <p id="mathjax-warning" class="muted center" hidden>Math formatting couldn't load (no internet?). Showing plain LaTeX instead.</p>
+  </main>
+
+  <footer class="footer">
+    <p>When you press <kbd>{{ hotkey_label }}</kbd>, MathSnap takes a picture of {{ 'the area you select' if region else 'your main screen' }} and sends it to Claude to explain. Nothing is captured until you press it.</p>
+    <p>Keep this tab open. MathSnap updates it here and never opens new tabs.</p>
+  </footer>
+</body>
+</html>

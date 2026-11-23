@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Runtime data lives in ~/Library/Application Support/MathSnap, never in the repo.
+# Never commit screenshots of real screens, credentials, or student answers.
+captures/
+*.log
+.env

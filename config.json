@@ -1,0 +1,19 @@
+{
+  "appName": "MathSnap",
+  "host": "127.0.0.1",
+  "developmentPort": 3000,
+  "productionPort": 54827,
+  "platform": "macos",
+  "hotkeyMac": "<cmd>+<alt>+a",
+  "hotkeyWindows": "<ctrl>+<alt>+a",
+  "captureDisplay": "main",
+  "captureMode": "region",
+  "claudeExecutable": "claude",
+  "claudeModel": null,
+  "claudeTimeoutSeconds": 90,
+  "claudeMaxTurns": 4,
+  "retainScreenshotMinutes": 30,
+  "clientStaleSeconds": 45,
+  "enableNotifications": true,
+  "enableFrontendDevReload": true
+}

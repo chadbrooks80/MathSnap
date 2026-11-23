@@ -1,0 +1,68 @@
+{
+  "title": "MathSnapLesson",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "message", "problemText", "problemLatex", "steps", "finalAnswerLatex", "commonMistake"],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["solved", "ambiguous", "unreadable", "not_math"],
+      "description": "solved only when one target problem was read clearly and fully solved."
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "For non-solved statuses: a short, friendly explanation for the student. For solved: may be empty."
+    },
+    "problemText": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Plain-text transcription of the instructions/problem as shown (e.g. 'Evaluate when x = -7 and y = 3')."
+    },
+    "problemLatex": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "The exact math expression or equation in LaTeX, without $ delimiters."
+    },
+    "steps": {
+      "type": "array",
+      "maxItems": 12,
+      "description": "Numbered solution steps in order. Empty for non-solved statuses.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "explanation", "latex"],
+        "properties": {
+          "title": {"type": "string", "minLength": 1, "maxLength": 120},
+          "explanation": {"type": "string", "minLength": 1, "maxLength": 700, "description": "Plain text, no LaTeX delimiters. Explain WHY this step is done."},
+          "latex": {"type": "string", "maxLength": 700, "description": "LaTeX for this step's result, without $ delimiters."}
+        }
+      }
+    },
+    "finalAnswerLatex": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "Final answer in LaTeX without $ delimiters. Empty for non-solved statuses."
+    },
+    "commonMistake": {
+      "type": "string",
+      "maxLength": 700,
+      "description": "Optional plain-text tip about a common mistake; may be empty. Inline math may use \\( ... \\)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "solved"}}},
+      "then": {
+        "properties": {
+          "problemLatex": {"minLength": 1},
+          "steps": {"minItems": 1},
+          "finalAnswerLatex": {"minLength": 1}
+        }
+      },
+      "else": {
+        "properties": {"message": {"minLength": 1}}
+      }
+    }
+  ]
+}
